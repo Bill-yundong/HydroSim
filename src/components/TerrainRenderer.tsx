@@ -17,7 +17,9 @@ export default function TerrainRenderer(props: TerrainRendererProps) {
   let terrain: THREE.Mesh;
   let water: THREE.Mesh;
   let dam: THREE.Mesh;
+  let waterLevelIndicator: THREE.Mesh;
   let animationId: number;
+  let currentWaterLevel = 60;
 
   const generateTerrain = (width: number, height: number, segments: number): THREE.PlaneGeometry => {
     const geometry = new THREE.PlaneGeometry(width, height, segments, segments);
@@ -39,6 +41,13 @@ export default function TerrainRenderer(props: TerrainRendererProps) {
     
     geometry.computeVertexNormals();
     return geometry;
+  };
+
+  const getStressColor = (stress: number) => {
+    if (stress < 30) return 0x22c55e;
+    if (stress < 60) return 0xeab308;
+    if (stress < 80) return 0xf97316;
+    return 0xef4444;
   };
 
   const init = () => {
@@ -68,6 +77,10 @@ export default function TerrainRenderer(props: TerrainRendererProps) {
     const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
     directionalLight.position.set(50, 100, 50);
     scene.add(directionalLight);
+
+    const pointLight = new THREE.PointLight(0x38bdf8, 0.5, 100);
+    pointLight.position.set(0, 50, 0);
+    scene.add(pointLight);
 
     const terrainGeometry = generateTerrain(100, 100, 100);
     const terrainMaterial = new THREE.MeshStandardMaterial({
@@ -104,9 +117,9 @@ export default function TerrainRenderer(props: TerrainRendererProps) {
     const waterMaterial = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.7,
-      roughness: 0.1,
-      metalness: 0.3,
+      opacity: 0.8,
+      roughness: 0.05,
+      metalness: 0.4,
       side: THREE.DoubleSide
     });
     water = new THREE.Mesh(waterGeometry, waterMaterial);
@@ -124,6 +137,16 @@ export default function TerrainRenderer(props: TerrainRendererProps) {
     dam.position.set(0, 12.5, -40);
     scene.add(dam);
 
+    const indicatorGeometry = new THREE.BoxGeometry(4, 2, 2);
+    const indicatorMaterial = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x22c55e,
+      emissiveIntensity: 0.3
+    });
+    waterLevelIndicator = new THREE.Mesh(indicatorGeometry, indicatorMaterial);
+    waterLevelIndicator.position.set(-40, props.waterLevel + 1, 0);
+    scene.add(waterLevelIndicator);
+
     const gridHelper = new THREE.GridHelper(100, 20, 0x334155, 0x1e293b);
     scene.add(gridHelper);
 
@@ -131,18 +154,27 @@ export default function TerrainRenderer(props: TerrainRendererProps) {
       animationId = requestAnimationFrame(animate);
       controls.update();
 
+      currentWaterLevel += (props.waterLevel - currentWaterLevel) * 0.1;
+      water.position.y = currentWaterLevel;
+      waterLevelIndicator.position.y = currentWaterLevel + 1;
+
       const time = Date.now() * 0.001;
       const waterPositions = water.geometry.attributes.position;
       for (let i = 0; i < waterPositions.count; i++) {
         const x = waterPositions.getX(i);
         const y = waterPositions.getY(i);
-        const z = Math.sin(x * 0.1 + time) * 0.3 + Math.cos(y * 0.1 + time) * 0.3;
+        const z = Math.sin(x * 0.1 + time) * 0.5 + Math.cos(y * 0.1 + time) * 0.5;
         waterPositions.setZ(i, z);
       }
       waterPositions.needsUpdate = true;
 
-      const stress = Math.min(props.waterLevel * 0.5, 100);
+      const stress = Math.min(currentWaterLevel * 0.8, 100);
       props.onStressUpdate(stress);
+
+      const stressColor = getStressColor(stress);
+      (dam.material as THREE.MeshStandardMaterial).color.setHex(stressColor);
+      (waterLevelIndicator.material as THREE.MeshStandardMaterial).color.setHex(stressColor);
+      (waterLevelIndicator.material as THREE.MeshStandardMaterial).emissive.setHex(stressColor);
 
       renderer.render(scene, camera);
     };
@@ -163,12 +195,6 @@ export default function TerrainRenderer(props: TerrainRendererProps) {
       renderer.dispose();
     });
   };
-
-  createEffect(() => {
-    if (water) {
-      water.position.y = props.waterLevel;
-    }
-  });
 
   createEffect(() => {
     if (!scene) {

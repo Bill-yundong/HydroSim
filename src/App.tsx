@@ -41,10 +41,12 @@ export default function App() {
   const runSimulation = async () => {
     setIsSimulating(true);
     setSimulationProgress(0);
+    setWaterLevel(config().initialWaterLevel);
 
     try {
-      const results = await floodSimulator.simulateAsync(config(), (progress) => {
+      const results = await floodSimulator.simulateAsync(config(), (progress, currentWaterLevel) => {
         setSimulationProgress(progress);
+        setWaterLevel(currentWaterLevel);
       });
 
       setSimulationResults(results);

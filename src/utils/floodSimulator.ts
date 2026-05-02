@@ -108,10 +108,10 @@ export class FloodSimulator {
 
   async simulateAsync(
     config: SimulationConfig,
-    onProgress: (progress: number) => void
+    onProgress: (progress: number, currentWaterLevel: number) => void
   ): Promise<SimulationResult[]> {
     const totalSteps = Math.floor(config.duration / config.timeStep);
-    const chunkSize = 100;
+    const chunkSize = 50;
     let completedSteps = 0;
 
     const results: SimulationResult[] = [];
@@ -140,9 +140,9 @@ export class FloodSimulator {
       }
 
       completedSteps += stepsThisChunk;
-      onProgress(completedSteps / totalSteps);
+      onProgress(completedSteps / totalSteps, waterLevel);
 
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
 
     return results;
