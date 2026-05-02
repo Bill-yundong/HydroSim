@@ -1,6 +1,6 @@
 import { createSignal, createEffect } from 'solid-js';
 import TerrainRenderer from './components/TerrainRenderer';
-import { floodSimulator } from './utils/floodSimulator';
+import { floodSimulator } from './utils/flood-simulator';
 import {
   initDB,
   addHydrologyPoints,
