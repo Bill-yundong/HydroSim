@@ -1,0 +1,180 @@
+import { createEffect, onCleanup } from 'solid-js';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TerrainPoint } from '../types';
+
+interface TerrainRendererProps {
+  waterLevel: number;
+  onStressUpdate: (stress: number) => void;
+}
+
+export default function TerrainRenderer(props: TerrainRendererProps) {
+  let containerRef: HTMLDivElement | undefined;
+  let scene: THREE.Scene;
+  let camera: THREE.PerspectiveCamera;
+  let renderer: THREE.WebGLRenderer;
+  let controls: OrbitControls;
+  let terrain: THREE.Mesh;
+  let water: THREE.Mesh;
+  let dam: THREE.Mesh;
+  let animationId: number;
+
+  const generateTerrain = (width: number, height: number, segments: number): THREE.PlaneGeometry => {
+    const geometry = new THREE.PlaneGeometry(width, height, segments, segments);
+    const positions = geometry.attributes.position;
+    
+    for (let i = 0; i < positions.count; i++) {
+      const x = positions.getX(i);
+      const y = positions.getY(i);
+      
+      let z = 0;
+      z += Math.sin(x * 0.3) * 10 + Math.cos(y * 0.3) * 10;
+      z += Math.sin(x * 0.1) * 20 + Math.cos(y * 0.1) * 20;
+      z += (Math.random() - 0.5) * 2;
+      
+      z = Math.max(z, -10);
+      
+      positions.setZ(i, z);
+    }
+    
+    geometry.computeVertexNormals();
+    return geometry;
+  };
+
+  const init = () => {
+    if (!containerRef) return;
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+    scene.fog = new THREE.Fog(0x0f172a, 50, 150);
+
+    const aspect = containerRef.clientWidth / containerRef.clientHeight;
+    camera = new THREE.PerspectiveCamera(60, aspect, 0.1, 1000);
+    camera.position.set(50, 40, 50);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(containerRef.clientWidth, containerRef.clientHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    containerRef.appendChild(renderer.domElement);
+
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxPolarAngle = Math.PI / 2 - 0.1;
+
+    const ambientLight = new THREE.AmbientLight(0x404060, 0.6);
+    scene.add(ambientLight);
+
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+    directionalLight.position.set(50, 100, 50);
+    scene.add(directionalLight);
+
+    const terrainGeometry = generateTerrain(100, 100, 100);
+    const terrainMaterial = new THREE.MeshStandardMaterial({
+      color: 0x2d5016,
+      flatShading: false,
+      roughness: 0.8,
+      metalness: 0.2,
+      vertexColors: true
+    });
+
+    const colors = [];
+    const positions = terrainGeometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+      const z = positions.getZ(i);
+      let color;
+      if (z < -5) {
+        color = new THREE.Color(0x1e3a5f);
+      } else if (z < 5) {
+        color = new THREE.Color(0x2d5016);
+      } else if (z < 15) {
+        color = new THREE.Color(0x4a7c23);
+      } else {
+        color = new THREE.Color(0x8b7355);
+      }
+      colors.push(color.r, color.g, color.b);
+    }
+    terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+    terrain = new THREE.Mesh(terrainGeometry, terrainMaterial);
+    terrain.rotation.x = -Math.PI / 2;
+    scene.add(terrain);
+
+    const waterGeometry = new THREE.PlaneGeometry(100, 100, 100, 100);
+    const waterMaterial = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.7,
+      roughness: 0.1,
+      metalness: 0.3,
+      side: THREE.DoubleSide
+    });
+    water = new THREE.Mesh(waterGeometry, waterMaterial);
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = props.waterLevel;
+    scene.add(water);
+
+    const damGeometry = new THREE.BoxGeometry(30, 25, 8);
+    const damMaterial = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.7,
+      metalness: 0.1
+    });
+    dam = new THREE.Mesh(damGeometry, damMaterial);
+    dam.position.set(0, 12.5, -40);
+    scene.add(dam);
+
+    const gridHelper = new THREE.GridHelper(100, 20, 0x334155, 0x1e293b);
+    scene.add(gridHelper);
+
+    const animate = () => {
+      animationId = requestAnimationFrame(animate);
+      controls.update();
+
+      const time = Date.now() * 0.001;
+      const waterPositions = water.geometry.attributes.position;
+      for (let i = 0; i < waterPositions.count; i++) {
+        const x = waterPositions.getX(i);
+        const y = waterPositions.getY(i);
+        const z = Math.sin(x * 0.1 + time) * 0.3 + Math.cos(y * 0.1 + time) * 0.3;
+        waterPositions.setZ(i, z);
+      }
+      waterPositions.needsUpdate = true;
+
+      const stress = Math.min(props.waterLevel * 0.5, 100);
+      props.onStressUpdate(stress);
+
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    const handleResize = () => {
+      if (!containerRef) return;
+      const aspect = containerRef.clientWidth / containerRef.clientHeight;
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      renderer.setSize(containerRef.clientWidth, containerRef.clientHeight);
+    };
+    window.addEventListener('resize', handleResize);
+
+    onCleanup(() => {
+      window.removeEventListener('resize', handleResize);
+      cancelAnimationFrame(animationId);
+      renderer.dispose();
+    });
+  };
+
+  createEffect(() => {
+    if (water) {
+      water.position.y = props.waterLevel;
+    }
+  });
+
+  createEffect(() => {
+    if (!scene) {
+      init();
+    }
+  });
+
+  return <div ref={containerRef} class="canvas-container" />;
+}
